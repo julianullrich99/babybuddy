@@ -463,6 +463,7 @@ class DiaperChange(models.Model):
             ("black", _("Black")),
             ("brown", _("Brown")),
             ("green", _("Green")),
+            ("orange", _("Orange")),
             ("yellow", _("Yellow")),
         ],
         max_length=255,
