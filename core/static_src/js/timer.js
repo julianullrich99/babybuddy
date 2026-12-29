@@ -5,17 +5,20 @@
  *  * timer-seconds
  *  * timer-minutes
  *  * timer-hours
+ *
+ * The displayed duration is calculated from the duration rendered by the
+ * server plus the time passed since the page was loaded. It is not counted up
+ * one tick at a time, so the timer stays correct when the browser throttles or
+ * pauses timers in background tabs or on a locked phone.
  */
 BabyBuddy.Timer = (function ($) {
   var runIntervalId = null;
-  var timerId = null;
   var timerElement = null;
-  var lastUpdate = new Date();
-  var hidden = null;
+  var baseSeconds = 0;
+  var baseTime = null;
 
   var Timer = {
     run: function (timer_id, element_id) {
-      timerId = timer_id;
       timerElement = $("#" + element_id);
 
       if (timerElement.length === 0) {
@@ -32,68 +35,39 @@ BabyBuddy.Timer = (function ($) {
         return false;
       }
 
-      runIntervalId = setInterval(this.tick, 1000);
+      baseSeconds =
+        Number(timerElement.find(".timer-hours").text()) * 3600 +
+        Number(timerElement.find(".timer-minutes").text()) * 60 +
+        Number(timerElement.find(".timer-seconds").text());
+      baseTime = Date.now();
 
-      // If the page just came in to view, update the timer data with the
-      // current actual duration. This will (potentially) help mobile
-      // phones that lock with the timer page open.
-      if (typeof document.hidden !== "undefined") {
-        hidden = "hidden";
-      } else if (typeof document.msHidden !== "undefined") {
-        hidden = "msHidden";
-      } else if (typeof document.webkitHidden !== "undefined") {
-        hidden = "webkitHidden";
-      }
-      window.addEventListener("focus", Timer.handleVisibilityChange, false);
+      runIntervalId = setInterval(Timer.render, 1000);
+
+      // Redraw right away when the page becomes visible again, instead of
+      // waiting for the next (possibly throttled) interval.
+      document.addEventListener("visibilitychange", Timer.render, false);
+      window.addEventListener("focus", Timer.render, false);
+      window.addEventListener("pageshow", Timer.render, false);
     },
 
-    handleVisibilityChange: function () {
-      if (!document[hidden] && new Date() - lastUpdate > 1) {
-        Timer.update();
+    render: function () {
+      if (baseTime === null) {
+        return;
       }
+      var elapsed = Math.max(0, Math.floor((Date.now() - baseTime) / 1000));
+      var total = baseSeconds + elapsed;
+      timerElement.find(".timer-hours").text(Math.floor(total / 3600));
+      timerElement.find(".timer-minutes").text(Math.floor((total % 3600) / 60));
+      timerElement.find(".timer-seconds").text(total % 60);
     },
 
+    // Kept for compatibility with callers of the old API.
     tick: function () {
-      var s = timerElement.find(".timer-seconds");
-      var seconds = Number(s.text());
-      if (seconds < 59) {
-        s.text(seconds + 1);
-        return;
-      } else {
-        s.text(0);
-      }
-
-      var m = timerElement.find(".timer-minutes");
-      var minutes = Number(m.text());
-      if (minutes < 59) {
-        m.text(minutes + 1);
-        return;
-      } else {
-        m.text(0);
-      }
-
-      var h = timerElement.find(".timer-hours");
-      var hours = Number(h.text());
-      h.text(hours + 1);
+      Timer.render();
     },
 
     update: function () {
-      $.get("/api/timers/" + timerId + "/", function (data) {
-        if (data && "duration" in data) {
-          clearInterval(runIntervalId);
-          var duration = data.duration.split(/[\s:.]/);
-          if (duration.length === 5) {
-            duration[0] = parseInt(duration[0]) * 24 + parseInt(duration[1]);
-            duration[1] = duration[2];
-            duration[2] = duration[3];
-          }
-          timerElement.find(".timer-hours").text(parseInt(duration[0]));
-          timerElement.find(".timer-minutes").text(parseInt(duration[1]));
-          timerElement.find(".timer-seconds").text(parseInt(duration[2]));
-          lastUpdate = new Date();
-          runIntervalId = setInterval(Timer.tick, 1000);
-        }
-      });
+      Timer.render();
     },
   };
 
